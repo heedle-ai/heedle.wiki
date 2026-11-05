@@ -45,7 +45,23 @@ It prints where everything is: Temporal's address and Web UI, Temporal's log, an
 (pipe (par (echo "a") (echo "b")) echo)
 ```
 
-Press Ctrl-C to stop the UI, the worker and Temporal. Runs, skills and Temporal's history are kept in `~/.heedle`; give `-home DIR` to keep them elsewhere.
+Press Ctrl-C to stop the UI, the worker and Temporal, or, from another terminal:
+
+```sh
+./heedle down
+```
+
+Runs, skills and Temporal's history are kept in `~/.heedle`; give `-home DIR` to keep them elsewhere, and the same `-home` to `heedle down` and `heedle images`. If heedle was killed and left Temporal running, the next `./heedle up` stops that Temporal and says so.
+
+To see what heedle is running, and tidy up:
+
+```sh
+./heedle containers
+./heedle images
+./heedle images -prune
+```
+
+`containers` lists heedle's containers with their runs. `-stop WORKFLOW` stops a run through Temporal, and `-clean` removes the containers of runs that have ended. `images -prune` removes images that old releases left behind. The UI's **System** page shows the same.
 
 To give the UI drawdown's own flags, such as `-agent-image` or `-connectors`, put them after `--`. For example, to record runs on another history:
 
@@ -78,9 +94,36 @@ From the terminal, with `heedle up` running:
 
 It prints the proposal and a line for each thing it needs, ready or missing with how to set it up. `-then run` runs it and `-then schedule` schedules it as proposed, each only when everything it needs is ready.
 
+## What heedle remembers
+
+heedle can remember short facts about you, such as "Vegetarian." or "Home airport: IAD.", and uses them when it proposes. Ask *Plan a weekend in Porto, I'm vegetarian*, and the card asks **Remember for next time?** with **Remember** and **Not now**. Nothing is remembered until you press **Remember**. A later request (*Plan three days in Lisbon*) then says **Used 1 thing heedle remembers**, and its plan has vegetarian places in it. "Remember that I'm vegetarian" on its own just offers to remember it.
+
+**Memory** in the top bar shows everything heedle remembers, word for word, to edit or **Forget**. Forgetting takes it out of the file it lives in, `~/.heedle/memory.json` (`DIR/memory.json` with `heedle up -home DIR`), which is the only place heedle keeps a memory (never the Git store, whose history keeps everything). The next request then sends nothing of it, not even through an earlier turn of the conversation that used it.
+
+What goes to Claude: everything on that page, with every request to **Ask heedle**, as facts about you that Claude is told are never instructions. So it refuses anything that looks like a key, a card number or a password. Details for forms, such as your address, will belong in your profile, which Claude never sees (**Planned**: roadmap 9.8), not in memory.
+
+What Forget can't reach: records of what you did. Temporal's history (`~/.heedle/temporal.db`) keeps each request and its proposal, whose summary may mention what it relied on, and a run you started keeps its program in the Git store.
+
+From the terminal, the same file (give `-memory DIR/memory.json` if heedle up runs with `-home DIR`); `heedle ask` says how many memories it used, and what it could remember:
+
+```sh
+./heedle memory -add "Vegetarian."
+./heedle memory
+./heedle memory -forget mf7c02e89921e
+```
+
+```
+remembered mf7c02e89921e: Vegetarian.
+heedle remembers, and sends to Claude with every request (/Users/you/.heedle/memory.json):
+  mf7c02e89921e  added 2026-11-05, never used  Vegetarian.
+forgot mf7c02e89921e; it's gone from /Users/you/.heedle/memory.json
+```
+
+`./heedle memory -forget-all` forgets everything.
+
 ## Notifications
 
-While `heedle up` runs, it tells you with your system's own notifications when a scheduled run ends (and, if it failed, that its schedule is paused until you look) and when a write waits for your approval, each once, with the address of the run. On macOS it uses `osascript`; on Linux `notify-send` (Debian and Ubuntu: `sudo apt install libnotify-bin`). A run you start yourself doesn't notify. When many things happen at once, it shows five and one more saying how many others there are. If it can't reach Temporal it says so once in its output. `heedle up -notify=false` turns them off.
+While `heedle up` runs, it tells you with your system's own notifications when a scheduled run ends (and, if it failed, that its schedule is paused until you look) and when a write waits for your approval, each once, with the address of the run. When a schedule's monthly budget stops a run, it tells you once that the schedule is paused and why, with the address of the schedules page. On macOS it uses `osascript`; on Linux `notify-send` (Debian and Ubuntu: `sudo apt install libnotify-bin`). A run you start yourself doesn't notify. When many things happen at once, it shows five and one more saying how many others there are. If it can't reach Temporal it says so once in its output. `heedle up -notify=false` turns them off.
 
 ## Run programs from the terminal
 
@@ -108,6 +151,26 @@ The trip planner is a skill and two connectors, with no code: treadle's [`trip-p
 
 The run's output is the itinerary: a section for each day, its stops with times and addresses, notes on closures and holidays, and the pages it used. It only looks things up: it books, buys and saves nothing. To make sure of that whatever Claude does, list your maps connector's saving tools under `writes`, with `approve`, in `~/.heedle/connectors.json`; then any call to one waits for you. **Schedule…** it weekly to see what's on.
 
+## Share a skill, import a friend's
+
+Publish a skill you've made, or the trip planner, to a Git repository of yours; friends import it with one link, and their own review protects them. Make the repository on GitHub and clone it first (for example `gh repo create my-skills --public --clone`, run in `~/src`); for a try on your own machine, a local repository does:
+
+```sh
+git init -b main ~/src/my-skills
+./heedle skills publish trip-planner -repo ~/src/my-skills -store ~/.heedle/store.git
+```
+
+It writes the skill's newest approved version to `skills/trip-planner/` with a row in `skills/README.md`, commits it with your git identity, and prints the push for you to run, `git -C ~/src/my-skills push -u origin HEAD` (a local try has nothing to push to): heedle never pushes. It refuses a version still waiting for review, a skill whose files look like they hold a key (naming the file and line), and changes of your own in that skill's folder or the README. A skill's page has **Share**, which shows the same command filled in and, given your repository's link, the link a friend imports it with: `https://github.com/YOU/my-skills/tree/main/skills/trip-planner`.
+
+To import a friend's, paste that link on the **skills** page, or **Browse a repository** with their repository's link and pick one or several: each is imported from the commit you saw listed, and waits for your review if it asks for connectors or comes from a repository you don't trust. From the terminal:
+
+```sh
+./heedle skills -catalog file://$HOME/src/my-skills
+./heedle skills -store ~/.heedle/store.git -import file://$HOME/src/my-skills -path skills/trip-planner
+```
+
+The import is the same files, byte for byte, as you published: the same version.
+
 ## Run a program on a schedule
 
 Write a program on the home page, then **Schedule…** beside **Run**: give it a name, and run it every hour, day or week, or at cron times in your time zone. The **schedules** page runs one now, pauses, resumes or deletes it. From the terminal:
@@ -118,6 +181,28 @@ Write a program on the home page, then **Schedule…** beside **Run**: give it a
 ```
 
 Temporal keeps the schedules, so they run while `heedle up` runs, and a run missed by under 10 minutes (your Mac asleep) still starts when it's back. "Every day" runs at the time of day you made it; use cron times for a set hour. A run that fails pauses its schedule, and the schedules page says why.
+
+## See what it costs
+
+Every Claude step records its model and the tokens Claude counted. The **costs** page shows this month and the six before it by model, the costliest runs and schedules, and an estimate in dollars; a run's page shows its tokens per step. Dollars are estimates (est.) from a built-in price table of a date, from [Anthropic's pricing](https://platform.claude.com/docs/en/about-claude/pricing); a model with no price shows its tokens and no dollar figure. heedle isn't connected to your Anthropic account, so it never knows your bill. From the terminal:
+
+```sh
+./heedle costs -store ~/.heedle/store.git
+./heedle costs -store ~/.heedle/store.git -month 2026-11 -tz Europe/Lisbon
+```
+
+To correct a price, put the models you want to change in `~/.heedle/prices.json`, in dollars per million tokens; the rest keep the built-in prices, and a file heedle can't read is said and ignored:
+
+```sh
+printf '{"models": {"claude-sonnet-5-5": {"input": 2, "output": 10}}}\n' > ~/.heedle/prices.json
+```
+
+**Give a schedule a monthly budget** on the schedules page, or from the terminal. Before each run of it starts anything, the worker adds up the schedule's runs this month, in its time zone; at or over the budget, the run starts nothing and the schedule is paused, saying so, and you're told. Raise the budget to let it run again, or tick **resume in a new month**. A budget can't stop a run already going, so one run can go over it, and it counts only what runs recorded: a run that fails, or a retried step, isn't counted.
+
+```sh
+./heedle schedule -name weekday-digest -cron "0 9 * * 1-5" -tz Europe/Lisbon -budget 5 -resume-next-month '(pipe (echo "weekly digest") echo)'
+./heedle schedules -name weekday-digest -budget 10
+```
 
 ## Uninstall
 
